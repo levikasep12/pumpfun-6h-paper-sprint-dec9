@@ -66,8 +66,8 @@ REENTRY_COOLDOWN = 2400  # slots before a sold mint may be bought again
 # winners were being cut too early for a 34% hit rate to pay. The
 # take-profit now sits higher and the trailing stop gives a running
 # coin more room, so the few big moves can cover the many small losses.
-TAKE_PROFIT = 1.70
-STOP_LOSS = 0.88
+TAKE_PROFIT = 1.85
+STOP_LOSS = 0.90
 TRAIL_ARM = 1.30        # trailing stop arms once price is 30% over entry
 TRAIL_GIVEBACK = 0.92   # ...and fires on an 8% give-back from the peak
 TIME_STOP = 2200        # slots; flat positions are cut here
