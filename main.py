@@ -37,17 +37,17 @@ LOOKBACK = 300          # slots back for the momentum anchor price
 MIN_HISTORY = 60        # fallback anchor distance for very young coins
 RECENT = 60             # slots for the still-rising check
 RECENT_MIN = 1.04       # price must still be climbing over RECENT slots
-TIER_A_MOMENTUM = 1.35  # price / anchor needed for a full-size entry
-TIER_B_MOMENTUM = 1.16  # weaker momentum allowed for breadth probes
+TIER_A_MOMENTUM = 1.45  # price / anchor needed for a full-size entry
+TIER_B_MOMENTUM = 1.22  # weaker momentum allowed for breadth probes
 MAX_MOMENTUM = 2.10     # above this the move is a blow-off; skip it
-PEAK_PULLBACK = 0.93    # price must hold at least 93% of its window peak
+PEAK_PULLBACK = 0.94    # price must hold at least 94% of its window peak
 FLOW_WINDOW = 300       # slots of trades counted for buy/sell flow
-TIER_A_BUY_SOL = 1.20   # minimum buy-side SOL inside the flow window
-TIER_B_BUY_SOL = 0.50
-TIER_A_BUYERS = 5       # minimum distinct buyers inside the flow window
-TIER_B_BUYERS = 3
-TIER_A_BUY_SHARE = 0.70
-TIER_B_BUY_SHARE = 0.62
+TIER_A_BUY_SOL = 1.50   # minimum buy-side SOL inside the flow window
+TIER_B_BUY_SOL = 0.60
+TIER_A_BUYERS = 6       # minimum distinct buyers inside the flow window
+TIER_B_BUYERS = 4
+TIER_A_BUY_SHARE = 0.72
+TIER_B_BUY_SHARE = 0.65
 MIN_REAL_SOL = 4.0      # real SOL reserves backing the curve
 FRESH_TRADE_MAX = 100   # last trade must be this recent, in slots
 TIER_A_SIZE = 0.18      # SOL per Tier A entry
@@ -57,17 +57,21 @@ STRONG_MOMENTUM = 1.65
 STRONG_BUYERS = 8
 SELF_RESERVE_BPS = 300  # never take more than this share of real reserves
 BREADTH_TARGET = 24     # distinct coins to trade; guardrail asks for 20
-MAX_ENTRIES = 48        # hard cap on buys; fees punish churn
+MAX_ENTRIES = 36        # hard cap on buys; fees punish churn
 CASH_FLOOR = 0.4        # SOL kept back so fees never strand the account
 REENTRY_COOLDOWN = 2400  # slots before a sold mint may be bought again
 
 # ---- exit tuning ----
-TAKE_PROFIT = 1.45
+# Second dev-replay pass (-0.37 SOL over 47 round trips, 34% win rate):
+# winners were being cut too early for a 34% hit rate to pay. The
+# take-profit now sits higher and the trailing stop gives a running
+# coin more room, so the few big moves can cover the many small losses.
+TAKE_PROFIT = 1.70
 STOP_LOSS = 0.88
-TRAIL_ARM = 1.25        # trailing stop arms once price is 25% over entry
-TRAIL_GIVEBACK = 0.90   # ...and fires on a 10% give-back from the peak
-TIME_STOP = 1800        # slots; flat positions are cut here
-TIME_STOP_GAIN = 1.10
+TRAIL_ARM = 1.30        # trailing stop arms once price is 30% over entry
+TRAIL_GIVEBACK = 0.92   # ...and fires on an 8% give-back from the peak
+TIME_STOP = 2200        # slots; flat positions are cut here
+TIME_STOP_GAIN = 1.06
 FLIP_WINDOW = 200       # slots of flow checked for a sell-side flip
 FLIP_RATIO = 1.6
 FLIP_MIN_HOLD = 150
