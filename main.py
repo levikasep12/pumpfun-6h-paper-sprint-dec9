@@ -25,44 +25,53 @@ import sys
 LAMPORTS = 1_000_000_000
 
 # ---- entry tuning (one slot is roughly 0.4 seconds) ----
-MIN_AGE = 15            # slots after CreateEvent before a coin is buyable
-MAX_AGE = 4500          # older than this the early move is gone
-LOOKBACK = 240          # slots back for the momentum anchor price
-MIN_HISTORY = 45        # fallback anchor distance for very young coins
-TIER_A_MOMENTUM = 1.18  # price / anchor needed for a full-size entry
-TIER_B_MOMENTUM = 1.07  # weaker momentum allowed for breadth probes
-MAX_MOMENTUM = 2.60     # above this the move is a blow-off; skip it
-PEAK_PULLBACK = 0.90    # price must hold at least 90% of its window peak
-FLOW_WINDOW = 240       # slots of trades counted for buy/sell flow
-TIER_A_BUY_SOL = 0.50   # minimum buy-side SOL inside the flow window
-TIER_B_BUY_SOL = 0.25
-TIER_A_BUYERS = 3       # minimum distinct buyers inside the flow window
-TIER_B_BUYERS = 2
-TIER_A_BUY_SHARE = 0.60
-TIER_B_BUY_SHARE = 0.53
-MIN_REAL_SOL = 1.5      # real SOL reserves backing the curve
-FRESH_TRADE_MAX = 120   # last trade must be this recent, in slots
-TIER_A_SIZE = 0.15      # SOL per Tier A entry
+# Tuned against the borrowed kit's dev replay: the first cut traded 296
+# round trips and paid 0.87 SOL in fees for a -2.17 SOL result. Fees on
+# this curve run about 2.5% a round trip before price impact, so the
+# bot now trades far less: strong, broad, still-rising momentum only,
+# a hard cap on total entries, and no re-entry into a mint whose last
+# exit lost money.
+MIN_AGE = 25            # slots after CreateEvent before a coin is buyable
+MAX_AGE = 3000          # older than this the early move is gone
+LOOKBACK = 300          # slots back for the momentum anchor price
+MIN_HISTORY = 60        # fallback anchor distance for very young coins
+RECENT = 60             # slots for the still-rising check
+RECENT_MIN = 1.04       # price must still be climbing over RECENT slots
+TIER_A_MOMENTUM = 1.35  # price / anchor needed for a full-size entry
+TIER_B_MOMENTUM = 1.16  # weaker momentum allowed for breadth probes
+MAX_MOMENTUM = 2.10     # above this the move is a blow-off; skip it
+PEAK_PULLBACK = 0.93    # price must hold at least 93% of its window peak
+FLOW_WINDOW = 300       # slots of trades counted for buy/sell flow
+TIER_A_BUY_SOL = 1.20   # minimum buy-side SOL inside the flow window
+TIER_B_BUY_SOL = 0.50
+TIER_A_BUYERS = 5       # minimum distinct buyers inside the flow window
+TIER_B_BUYERS = 3
+TIER_A_BUY_SHARE = 0.70
+TIER_B_BUY_SHARE = 0.62
+MIN_REAL_SOL = 4.0      # real SOL reserves backing the curve
+FRESH_TRADE_MAX = 100   # last trade must be this recent, in slots
+TIER_A_SIZE = 0.18      # SOL per Tier A entry
 TIER_B_SIZE = 0.05      # SOL per Tier B probe (guardrail floor is 0.01)
-STRONG_SIZE = 0.22      # SOL when momentum and buyer breadth are both high
-STRONG_MOMENTUM = 1.55
-STRONG_BUYERS = 7
-SELF_RESERVE_BPS = 350  # never take more than this share of real reserves
-BREADTH_TARGET = 26     # distinct coins to trade; guardrail asks for 20
+STRONG_SIZE = 0.25      # SOL when momentum and buyer breadth are both high
+STRONG_MOMENTUM = 1.65
+STRONG_BUYERS = 8
+SELF_RESERVE_BPS = 300  # never take more than this share of real reserves
+BREADTH_TARGET = 24     # distinct coins to trade; guardrail asks for 20
+MAX_ENTRIES = 48        # hard cap on buys; fees punish churn
 CASH_FLOOR = 0.4        # SOL kept back so fees never strand the account
-REENTRY_COOLDOWN = 900  # slots before a sold mint may be bought again
+REENTRY_COOLDOWN = 2400  # slots before a sold mint may be bought again
 
 # ---- exit tuning ----
-TAKE_PROFIT = 1.28
-STOP_LOSS = 0.85
-TRAIL_ARM = 1.18        # trailing stop arms once price is 18% over entry
-TRAIL_GIVEBACK = 0.88   # ...and fires on a 12% give-back from the peak
-TIME_STOP = 1200        # slots; flat positions are cut here
-TIME_STOP_GAIN = 1.08
-FLIP_WINDOW = 160       # slots of flow checked for a sell-side flip
-FLIP_RATIO = 1.4
-FLIP_MIN_HOLD = 80
-STALE_SLOTS = 800       # no trades for this long: leave
+TAKE_PROFIT = 1.45
+STOP_LOSS = 0.88
+TRAIL_ARM = 1.25        # trailing stop arms once price is 25% over entry
+TRAIL_GIVEBACK = 0.90   # ...and fires on a 10% give-back from the peak
+TIME_STOP = 1800        # slots; flat positions are cut here
+TIME_STOP_GAIN = 1.10
+FLIP_WINDOW = 200       # slots of flow checked for a sell-side flip
+FLIP_RATIO = 1.6
+FLIP_MIN_HOLD = 150
+STALE_SLOTS = 1000      # no trades for this long: leave
 
 BUY_SLIPPAGE_BPS = 300
 SELL_SLIPPAGE_BPS = 500
@@ -153,6 +162,8 @@ class Bot:
         self.pending = {}       # client_id -> (mint, side)
         self.traded = set()     # mints ever bought (breadth accounting)
         self.last_exit = {}     # mint -> slot of the last sell decision
+        self.exit_ratio = {}    # mint -> price/entry at the last sell
+        self.entries = 0        # buys placed so far (churn cap)
         self.counter = 0
 
     # ---- harness plumbing ----
@@ -287,6 +298,7 @@ class Bot:
                 })
                 self.pending[cid] = (mint, "sell")
                 self.last_exit[mint] = slot
+                self.exit_ratio[mint] = ratio
                 pending_mints.add(mint)
 
         # Entries. Fresh mints outrank re-entries; Tier A outranks Tier B;
@@ -315,6 +327,8 @@ class Bot:
             exited = self.last_exit.get(mint)
             if exited is not None and slot - exited < REENTRY_COOLDOWN:
                 continue
+            if self.exit_ratio.get(mint, 1.0) < 1.0:
+                continue  # last exit lost money; this mint is done
             price = coin.last_price()
             if price is None:
                 continue
@@ -326,6 +340,11 @@ class Bot:
             momentum = price / anchor
             if momentum > MAX_MOMENTUM:
                 continue
+            recent_anchor = coin.price_at(slot - RECENT)
+            if recent_anchor is None or recent_anchor <= 0:
+                continue
+            if price / recent_anchor < RECENT_MIN:
+                continue  # the climb already stalled; buying late pays fees
             peak = coin.peak_since(slot - LOOKBACK) or price
             if price < peak * PEAK_PULLBACK:
                 continue
@@ -356,6 +375,8 @@ class Bot:
         for tier, _fresh, _neg, mint, coin, n_buyers, momentum in candidates:
             if len(orders) >= max_orders or open_count >= max_positions:
                 break
+            if self.entries >= MAX_ENTRIES:
+                break  # churn cap: every extra round trip pays ~2.5% fees
             if tier == 0 and momentum >= STRONG_MOMENTUM \
                     and n_buyers >= STRONG_BUYERS:
                 size_sol = STRONG_SIZE
@@ -376,6 +397,7 @@ class Bot:
             })
             self.pending[cid] = (mint, "buy")
             self.traded.add(mint)
+            self.entries += 1
             spendable -= size
             open_count += 1
         return orders
